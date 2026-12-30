@@ -1,3 +1,5 @@
+
+import Link from "next/link";
 import WayfinderMap from "@/components/WayfinderMap";
 
 const categories = [
@@ -13,10 +15,10 @@ export default function Home() {
   return (
     <main className="app-shell">
       <header className="topbar">
-        <a className="brand" href="/" aria-label="WAYFINDER home">
+        <Link className="brand" href="/" aria-label="WAYFINDER home">
           <span className="brand-mark">↗</span>
           <span>WAYFINDER</span>
-        </a>
+        </Link>
         <div className="topbar-right">
           <span className="region-pill"><span className="live-dot" /> LAGOS, NIGERIA</span>
           <button className="icon-button" aria-label="Menu">☰</button>
