@@ -13,6 +13,7 @@ type SearchResult = {
 };
 
 export default function WayfinderMap() {
+  const [mapStatus, setMapStatus] = useState("Map is starting...");
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Map | null>(null);
   const markerRef = useRef<Marker | null>(null);
@@ -49,7 +50,15 @@ export default function WayfinderMap() {
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "bottom-right");
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-left");
     mapRef.current = map;
+map.on("load", () => {
+  setMapStatus("Map initialized successfully. Loading tiles...");
+});
 
+map.on("error", (event) => {
+  setMapStatus(
+    "Map error: " + (event.error?.message || "Unknown error")
+  );
+});
     const categoryHandler = (event: Event) => {
       const category = (event as CustomEvent<string>).detail;
       setQuery(category);
@@ -130,6 +139,18 @@ export default function WayfinderMap() {
   return (
     <div className="map-widget">
       <div ref={mapContainer} className="map-canvas" />
+        <p style={{
+      position: "absolute",
+      top: "10px",
+      left: "10px",
+      zIndex: 9999,
+      background: "#111",
+      color: "#b8f36b",
+      padding: "10px",
+      fontSize: "12px"
+    }}>
+      {mapStatus}
+    </p>  
       <div className="map-search-panel">
         <form className="search-form" onSubmit={searchPlaces}>
           <span className="search-symbol">⌕</span>
