@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import maplibregl, { Map, Marker } from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
+import { Map, Marker, setWorkerUrl } from "maplibre-gl";
+
+setWorkerUrl(
+  new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString()
+);
 import "maplibre-gl/dist/maplibre-gl.css";
 
 type SearchResult = {
