@@ -31,11 +31,11 @@ export default function WayfinderMap() {
 
     async function initializeMap() {
       try {
-        const module = await import("maplibre-gl");
+        const mapLibrary = await import("maplibre-gl");
 
         if (cancelled || !mapContainer.current) return;
 
-        const maplibregl = module.default;
+        const maplibregl = mapLibrary.default;
 
         map = new maplibregl.Map({
           container: mapContainer.current,
@@ -227,9 +227,7 @@ export default function WayfinderMap() {
         map.flyTo({
           center: position,
           zoom: 15
-        });
-
-        const module = await import("maplibre-gl");
+        const mapLibrary = await import("maplibre-gl");
 
         if (!mapRef.current) return;
 
