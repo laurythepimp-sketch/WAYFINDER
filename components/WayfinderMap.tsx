@@ -1,51 +1,55 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Map, Marker } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
 
-type SearchResult = {
-  place_id: number;
-  display_name: string;
-  lat: string;
-  lon: string;
-  type?: string;
+type Place = {
+  name: string;
+  lat: number;
+  lon: number;
+  address?: string;
 };
 
 export default function WayfinderMap() {
   const mapContainer = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<Map | null>(null);
-  const markerRef = useRef<Marker | null>(null);
+  const mapRef = useRef<any>(null);
+  const mapLib = useRef<any>(null);
+  const markerRef = useRef<any>(null);
 
+  const [ready, setReady] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState(
-    "Search for an address, landmark or place in Lagos."
-  );
-  const [mapStatus, setMapStatus] = useState("Starting map...");
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [showResults, setShowResults] = useState(false);
+  const [results, setResults] = useState<Place[]>([]);
+  const [selected, setSelected] = useState<Place | null>(null);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
-    let map: Map | null = null;
 
     async function initializeMap() {
       try {
-        const mapLibrary = await import("maplibre-gl");
+        const module = await import("maplibre-gl");
 
         if (cancelled || !mapContainer.current) return;
 
-        const maplibregl = mapLibrary.default;
+        mapLib.current = module;
 
-        map = new maplibregl.Map({
+        const map = new module.Map({
           container: mapContainer.current,
+          center: [3.3792, 6.5244],
+          zoom: 12,
+          minZoom: 3,
+          maxZoom: 19,
+          attributionControl: false,
           style: {
             version: 8,
             sources: {
               osm: {
                 type: "raster",
                 tiles: [
-                  "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+                  "https://a.tile.openstreetmap.org/{z}/{x}/{y}.png",
+                  "https://b.tile.openstreetmap.org/{z}/{x}/{y}.png",
+                  "https://c.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 ],
                 tileSize: 256,
                 attribution: "© OpenStreetMap contributors"
@@ -55,274 +59,557 @@ export default function WayfinderMap() {
               {
                 id: "osm",
                 type: "raster",
-                source: "osm"
+                source: "osm",
+                paint: {
+                  "raster-saturation": -0.65,
+                  "raster-contrast": 0.15,
+                  "raster-brightness-max": 0.85
+                }
               }
             ]
-          },
-          center: [3.3792, 6.5244],
-          zoom: 10.6,
-          attributionControl: false
+          }
         });
 
         mapRef.current = map;
 
         map.on("load", () => {
-          setMapStatus("Map loaded successfully.");
+          if (!cancelled) setReady(true);
         });
 
-        map.on("error", (event) => {
-          setMapStatus(
-            "Map error: " +
-            (event.error?.message || "Unknown error")
-          );
+        map.on("error", (event: any) => {
+          console.error("Map error:", event.error);
         });
-
-        map.addControl(
-          new maplibregl.NavigationControl(),
-          "bottom-right"
-        );
-
-        map.addControl(
-          new maplibregl.AttributionControl({
-            compact: true
-          }),
-          "bottom-left"
-        );
-
-        window.addEventListener(
-          "wayfinder-category",
-          categoryHandler
-        );
-
-      } catch (error) {
-        setMapStatus(
-          "Map failed: " +
-          (error instanceof Error
-            ? error.message
-            : String(error))
-        );
+      } catch (err) {
+        console.error(err);
+        setError("Unable to initialize the map. Please refresh.");
       }
-    }
-
-    function categoryHandler(event: Event) {
-      const category = (event as CustomEvent<string>).detail;
-      setQuery(category);
-      setMessage(
-        `Search for ${category.toLowerCase()} around Lagos.`
-      );
     }
 
     initializeMap();
 
     return () => {
       cancelled = true;
-      window.removeEventListener(
-        "wayfinder-category",
-        categoryHandler
-      );
-      map?.remove();
+      mapRef.current?.remove();
       mapRef.current = null;
     };
   }, []);
 
-  async function searchPlaces(
-    event: React.FormEvent<HTMLFormElement>
-  ) {
-    event.preventDefault();
+  async function searchPlaces(e?: React.FormEvent) {
+    e?.preventDefault();
 
-    const term = query.trim();
-    if (!term) return;
+    if (!query.trim()) return;
 
-    setBusy(true);
-    setShowResults(false);
-    setMessage("Searching Lagos...");
+    setLoading(true);
+    setError("");
+    setResults([]);
 
     try {
-      const params = new URLSearchParams({
-        q: `${term}, Lagos, Nigeria`,
-        format: "jsonv2",
-        limit: "5",
-        addressdetails: "1"
-      });
-
       const response = await fetch(
-        `https://nominatim.openstreetmap.org/search?${params}`,
-        { headers: { Accept: "application/json" } }
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=${encodeURIComponent(query + ", Lagos, Nigeria")}`
       );
 
-      if (!response.ok) {
-        throw new Error("Search service unavailable.");
+      if (!response.ok) throw new Error("Search failed");
+
+      const data = await response.json();
+
+      const places: Place[] = data.map((item: any) => ({
+        name: item.name || item.display_name.split(",")[0],
+        lat: Number(item.lat),
+        lon: Number(item.lon),
+        address: item.display_name
+      }));
+
+      setResults(places);
+
+      if (places.length === 0) {
+        setError("No locations found. Try another search.");
       }
-
-      const data = (await response.json()) as SearchResult[];
-
-      setResults(data);
-      setShowResults(true);
-
-      setMessage(
-        data.length
-          ? `${data.length} possible matches found.`
-          : "No matches found. Try another search."
-      );
-
     } catch {
-      setMessage("Search unavailable. Please try again.");
+      setError("Search unavailable. Please try again.");
     } finally {
-      setBusy(false);
+      setLoading(false);
     }
   }
 
-  function selectResult(result: SearchResult) {
+  function selectPlace(place: Place) {
     const map = mapRef.current;
-    if (!map) return;
+    const module = mapLib.current;
 
-    const position: [number, number] = [
-      Number(result.lon),
-      Number(result.lat)
-    ];
-
-    map.flyTo({
-      center: position,
-      zoom: 15
-    });
+    if (!map || !module) return;
 
     markerRef.current?.remove();
 
-    import("maplibre-gl").then((module) => {
-      if (!mapRef.current) return;
+    markerRef.current = new module.Marker({
+      color: "#d4a85c"
+    })
+      .setLngLat([place.lon, place.lat])
+      .addTo(map);
 
-      markerRef.current = new module.default.Marker({
-        color: "#b8f36b"
-      })
-        .setLngLat(position)
-        .addTo(map);
+    map.flyTo({
+      center: [place.lon, place.lat],
+      zoom: 16,
+      speed: 1.2,
+      essential: true
     });
 
-    setQuery(
-      result.display_name.split(",").slice(0, 2).join(",")
-    );
-
-    setShowResults(false);
-    setMessage("Destination selected.");
+    setSelected(place);
+    setResults([]);
+    setQuery(place.name);
   }
 
   function locateMe() {
     if (!navigator.geolocation) {
-      setMessage("Location access is not supported.");
+      setError("Location is not supported by this device.");
       return;
     }
 
-    setMessage("Requesting your location...");
+    setError("");
 
     navigator.geolocation.getCurrentPosition(
-      async ({ coords }) => {
+      (position) => {
+        const { latitude, longitude } = position.coords;
+
         const map = mapRef.current;
-        if (!map) return;
+        const module = mapLib.current;
 
-        const position: [number, number] = [
-          coords.longitude,
-          coords.latitude
-        ];
-
-        map.flyTo({
-          center: position,
-          zoom: 15
-        const mapLibrary = await import("maplibre-gl");
-
-        if (!mapRef.current) return;
+        if (!map || !module) return;
 
         markerRef.current?.remove();
 
-        markerRef.current = new module.default.Marker({
-          color: "#b8f36b"
+        markerRef.current = new module.Marker({
+          color: "#d4a85c"
         })
-          .setLngLat(position)
+          .setLngLat([longitude, latitude])
           .addTo(map);
 
-        setMessage("Your location is displayed.");
+        map.flyTo({
+          center: [longitude, latitude],
+          zoom: 16,
+          essential: true
+        });
+
+        setSelected({
+          name: "Your location",
+          lat: latitude,
+          lon: longitude
+        });
       },
       () => {
-        setMessage("Location access was unavailable.");
+        setError("Location permission was denied or unavailable.");
       },
-      {
-        enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 60000
-      }
+      { enableHighAccuracy: true, timeout: 15000 }
     );
   }
 
   return (
-    <div className="map-widget">
+    <main className="wayfinder">
 
-      <div
-        ref={mapContainer}
-        className="map-canvas"
-      />
+      <header className="topbar">
+        <a href="/" className="brand">
+          WAY<span>FINDER</span>
+          <small>EXPLORE WITHOUT LIMITS</small>
+        </a>
 
-      <p style={{
-        position: "absolute",
-        top: "10px",
-        left: "10px",
-        zIndex: 9999,
-        background: "#111",
-        color: "#b8f36b",
-        padding: "10px",
-        fontSize: "12px"
-      }}>
-        {mapStatus}
-      </p>
+        <div className="status">
+          <span className={ready ? "live-dot" : "loading-dot"} />
+          {ready ? "MAP ONLINE" : "CONNECTING"}
+        </div>
+      </header>
 
-      <div className="map-search-panel">
+      <section className="search-panel">
+        <div className="eyebrow">DISCOVER YOUR WORLD</div>
 
-        <form
-          className="search-form"
-          onSubmit={searchPlaces}
-        >
-          <span className="search-symbol">⌕</span>
+        <h1>
+          Find your
+          <br />
+          <span>way.</span>
+        </h1>
+
+        <p className="subtitle">
+          Explore places, discover landmarks
+          and understand the world around you.
+        </p>
+
+        <form onSubmit={searchPlaces} className="search-box">
+          <span className="search-icon">⌕</span>
 
           <input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search streets, places or landmarks..."
-            aria-label="Search Lagos places"
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search places in Lagos..."
           />
 
-          <button type="submit" disabled={busy}>
-            {busy ? "..." : "Search"}
+          <button type="submit" disabled={loading}>
+            {loading ? "..." : "SEARCH"}
           </button>
         </form>
 
-        <button
-          className="locate-button"
-          type="button"
-          onClick={locateMe}
-        >
-          <span>◎</span> Use my location
-        </button>
+        {error && <p className="error">{error}</p>}
 
-        {showResults && results.length > 0 && (
-          <div className="results-list">
-            {results.map((result) => (
+        {results.length > 0 && (
+          <div className="results">
+            {results.map((place, index) => (
               <button
-                type="button"
+                key={`${place.lat}-${place.lon}-${index}`}
                 className="result-item"
-                key={result.place_id}
-                onClick={() => selectResult(result)}
+                onClick={() => selectPlace(place)}
               >
-                <span className="result-pin">⌖</span>
-                <span>{result.display_name}</span>
-                <span className="result-arrow">↗</span>
+                <span className="pin">⌖</span>
+                <span>
+                  <strong>{place.name}</strong>
+                  <small>{place.address}</small>
+                </span>
               </button>
             ))}
           </div>
         )}
+      </section>
 
-        <p className="search-status" role="status">
-          {message}
-        </p>
+      <div className="map-container" ref={mapContainer} />
 
+      <button className="locate-button" onClick={locateMe}>
+        ◎ <span>MY LOCATION</span>
+      </button>
+
+      <div className="map-credit">
+        © OpenStreetMap contributors
       </div>
-    </div>
+
+      {selected && (
+        <section className="place-card">
+          <button
+            className="close-card"
+            onClick={() => setSelected(null)}
+          >
+            ×
+          </button>
+
+          <div className="eyebrow">LOCATION SELECTED</div>
+
+          <h2>{selected.name}</h2>
+
+          <p>
+            {selected.address || "Your current geographical position"}
+          </p>
+
+          <small>
+            {selected.lat.toFixed(5)}, {selected.lon.toFixed(5)}
+          </small>
+        </section>
+      )}
+
+      <footer>
+        <span>WAYFINDER © 2026</span>
+        <span>BUILT FOR THE CURIOUS.</span>
+      </footer>
+
+      <style jsx global>{`
+        * {
+          box-sizing: border-box;
+        }
+
+        body {
+          margin: 0;
+          background: #090b0d;
+          color: #f2eee6;
+          font-family: Arial, sans-serif;
+        }
+
+        .wayfinder {
+          min-height: 100vh;
+          background: #090b0d;
+          position: relative;
+          overflow: hidden;
+        }
+
+        .topbar {
+          position: absolute;
+          z-index: 5;
+          top: 0;
+          left: 0;
+          right: 0;
+          height: 75px;
+          padding: 18px 5%;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          background: rgba(9,11,13,.92);
+          border-bottom: 1px solid #252525;
+        }
+
+        .brand {
+          color: #d4a85c;
+          font-size: 19px;
+          font-weight: 800;
+          letter-spacing: 3px;
+          text-decoration: none;
+        }
+
+        .brand span {
+          color: white;
+        }
+
+        .brand small {
+          display: block;
+          font-size: 8px;
+          color: #777;
+          letter-spacing: 2px;
+          margin-top: 4px;
+        }
+
+        .status {
+          font-size: 9px;
+          letter-spacing: 1.5px;
+          color: #aaa;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+
+        .live-dot, .loading-dot {
+          width: 7px;
+          height: 7px;
+          border-radius: 50%;
+          background: #d4a85c;
+        }
+
+        .live-dot {
+          background: #65bd87;
+        }
+
+        .search-panel {
+          position: absolute;
+          z-index: 4;
+          top: 115px;
+          left: 5%;
+          width: min(390px, 90%);
+          padding: 27px;
+          background: rgba(13,15,17,.94);
+          border: 1px solid #292929;
+          border-radius: 5px;
+          box-shadow: 0 15px 50px #0008;
+        }
+
+        .eyebrow {
+          color: #d4a85c;
+          font-size: 9px;
+          letter-spacing: 2.5px;
+          font-weight: bold;
+        }
+
+        h1 {
+          font-size: clamp(43px, 7vw, 65px);
+          line-height: .98;
+          margin: 20px 0;
+          letter-spacing: -3px;
+        }
+
+        h1 span {
+          color: #d4a85c;
+        }
+
+        .subtitle {
+          color: #999;
+          font-size: 12px;
+          line-height: 1.8;
+          margin-bottom: 25px;
+        }
+
+        .search-box {
+          display: flex;
+          height: 48px;
+          background: #1a1d20;
+          border: 1px solid #343434;
+          align-items: center;
+        }
+
+        .search-icon {
+          color: #d4a85c;
+          padding: 0 12px;
+          font-size: 23px;
+        }
+
+        .search-box input {
+          flex: 1;
+          min-width: 0;
+          background: transparent;
+          border: none;
+          outline: none;
+          color: white;
+          font-size: 12px;
+        }
+
+        .search-box button {
+          height: 100%;
+          border: none;
+          padding: 0 13px;
+          background: #d4a85c;
+          color: #111;
+          font-size: 9px;
+          font-weight: bold;
+          cursor: pointer;
+        }
+
+        .results {
+          margin-top: 12px;
+          max-height: 220px;
+          overflow-y: auto;
+        }
+
+        .result-item {
+          width: 100%;
+          display: flex;
+          gap: 12px;
+          align-items: center;
+          text-align: left;
+          background: transparent;
+          color: white;
+          border: none;
+          border-bottom: 1px solid #292929;
+          padding: 12px 5px;
+          cursor: pointer;
+        }
+
+        .result-item strong,
+        .result-item small {
+          display: block;
+        }
+
+        .result-item strong {
+          font-size: 12px;
+        }
+
+        .result-item small {
+          color: #888;
+          font-size: 10px;
+          margin-top: 5px;
+        }
+
+        .pin {
+          color: #d4a85c;
+          font-size: 22px;
+        }
+
+        .error {
+          color: #e8a1a1;
+          font-size: 11px;
+        }
+
+        .map-container {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100vh;
+          background: #15191b;
+        }
+
+        .locate-button {
+          position: absolute;
+          z-index: 4;
+          bottom: 95px;
+          right: 25px;
+          padding: 14px 18px;
+          background: #15191b;
+          color: #d4a85c;
+          border: 1px solid #444;
+          border-radius: 3px;
+          cursor: pointer;
+          font-size: 17px;
+        }
+
+        .locate-button span {
+          font-size: 9px;
+          letter-spacing: 1px;
+          color: white;
+          margin-left: 7px;
+        }
+
+        .place-card {
+          position: absolute;
+          z-index: 5;
+          bottom: 85px;
+          left: 5%;
+          width: min(350px, 90%);
+          background: #111416;
+          border: 1px solid #333;
+          padding: 22px;
+          box-shadow: 0 10px 30px #0008;
+        }
+
+        .place-card h2 {
+          font-size: 22px;
+          margin: 12px 0;
+        }
+
+        .place-card p {
+          color: #999;
+          font-size: 11px;
+          line-height: 1.6;
+        }
+
+        .place-card small {
+          color: #d4a85c;
+        }
+
+        .close-card {
+          float: right;
+          color: white;
+          background: transparent;
+          border: none;
+          font-size: 23px;
+          cursor: pointer;
+        }
+
+        .map-credit {
+          position: absolute;
+          z-index: 3;
+          right: 8px;
+          bottom: 65px;
+          color: white;
+          background: #111a;
+          padding: 5px;
+          font-size: 9px;
+        }
+
+        footer {
+          position: absolute;
+          z-index: 4;
+          bottom: 0;
+          left: 0;
+          right: 0;
+          height: 45px;
+          padding: 0 5%;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          background: #090b0d;
+          border-top: 1px solid #252525;
+          color: #777;
+          font-size: 8px;
+          letter-spacing: 1.5px;
+        }
+
+        @media(max-width: 600px) {
+          .search-panel {
+            top: 100px;
+            padding: 20px;
+          }
+
+          h1 {
+            font-size: 48px;
+          }
+
+          .subtitle {
+            margin-bottom: 16px;
+          }
+
+          .locate-button {
+            bottom: 65px;
+            right: 12px;
+          }
+        }
+      `}</style>
+
+    </main>
   );
 }
