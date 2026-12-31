@@ -1,6 +1,9 @@
+
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import type { Map as MapLibreMap, Marker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
 type Place = {
@@ -10,11 +13,17 @@ type Place = {
   address?: string;
 };
 
+type SearchResult = {
+  lat: string;
+  lon: string;
+  name?: string;
+  display_name: string;
+};
+
 export default function WayfinderMap() {
   const mapContainer = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<any>(null);
-  const mapLib = useRef<any>(null);
-  const markerRef = useRef<any>(null);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const markerRef = useRef<Marker | null>(null);
 
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -28,13 +37,11 @@ export default function WayfinderMap() {
 
     async function initializeMap() {
       try {
-        const module = await import("maplibre-gl");
+        const mapLibre = await import("maplibre-gl");
 
         if (cancelled || !mapContainer.current) return;
 
-        mapLib.current = module;
-
-        const map = new module.Map({
+        const map = new mapLibre.Map({
           container: mapContainer.current,
           center: [3.3792, 6.5244],
           zoom: 12,
@@ -76,7 +83,7 @@ export default function WayfinderMap() {
           if (!cancelled) setReady(true);
         });
 
-        map.on("error", (event: any) => {
+        map.on("error", (event) => {
           console.error("Map error:", event.error);
         });
       } catch (err) {
@@ -94,7 +101,7 @@ export default function WayfinderMap() {
     };
   }, []);
 
-  async function searchPlaces(e?: React.FormEvent) {
+  async function searchPlaces(e?: React.FormEvent<HTMLFormElement>) {
     e?.preventDefault();
 
     if (!query.trim()) return;
@@ -110,9 +117,9 @@ export default function WayfinderMap() {
 
       if (!response.ok) throw new Error("Search failed");
 
-      const data = await response.json();
+      const data: SearchResult[] = await response.json();
 
-      const places: Place[] = data.map((item: any) => ({
+      const places: Place[] = data.map((item) => ({
         name: item.name || item.display_name.split(",")[0],
         lat: Number(item.lat),
         lon: Number(item.lon),
@@ -133,23 +140,24 @@ export default function WayfinderMap() {
 
   function selectPlace(place: Place) {
     const map = mapRef.current;
-    const module = mapLib.current;
 
-    if (!map || !module) return;
+    if (!map) return;
 
-    markerRef.current?.remove();
+    import("maplibre-gl").then((mapLibre) => {
+      markerRef.current?.remove();
 
-    markerRef.current = new module.Marker({
-      color: "#d4a85c"
-    })
-      .setLngLat([place.lon, place.lat])
-      .addTo(map);
+      markerRef.current = new mapLibre.Marker({
+        color: "#d4a85c"
+      })
+        .setLngLat([place.lon, place.lat])
+        .addTo(map);
 
-    map.flyTo({
-      center: [place.lon, place.lat],
-      zoom: 16,
-      speed: 1.2,
-      essential: true
+      map.flyTo({
+        center: [place.lon, place.lat],
+        zoom: 16,
+        speed: 1.2,
+        essential: true
+      });
     });
 
     setSelected(place);
@@ -168,24 +176,24 @@ export default function WayfinderMap() {
     navigator.geolocation.getCurrentPosition(
       (position) => {
         const { latitude, longitude } = position.coords;
-
         const map = mapRef.current;
-        const module = mapLib.current;
 
-        if (!map || !module) return;
+        if (!map) return;
 
-        markerRef.current?.remove();
+        import("maplibre-gl").then((mapLibre) => {
+          markerRef.current?.remove();
 
-        markerRef.current = new module.Marker({
-          color: "#d4a85c"
-        })
-          .setLngLat([longitude, latitude])
-          .addTo(map);
+          markerRef.current = new mapLibre.Marker({
+            color: "#d4a85c"
+          })
+            .setLngLat([longitude, latitude])
+            .addTo(map);
 
-        map.flyTo({
-          center: [longitude, latitude],
-          zoom: 16,
-          essential: true
+          map.flyTo({
+            center: [longitude, latitude],
+            zoom: 16,
+            essential: true
+          });
         });
 
         setSelected({
@@ -203,12 +211,11 @@ export default function WayfinderMap() {
 
   return (
     <main className="wayfinder">
-
       <header className="topbar">
-        <a href="/" className="brand">
+        <Link href="/" className="brand">
           WAY<span>FINDER</span>
           <small>EXPLORE WITHOUT LIMITS</small>
-        </a>
+        </Link>
 
         <div className="status">
           <span className={ready ? "live-dot" : "loading-dot"} />
@@ -285,7 +292,6 @@ export default function WayfinderMap() {
           </button>
 
           <div className="eyebrow">LOCATION SELECTED</div>
-
           <h2>{selected.name}</h2>
 
           <p>
@@ -304,9 +310,7 @@ export default function WayfinderMap() {
       </footer>
 
       <style jsx global>{`
-        * {
-          box-sizing: border-box;
-        }
+        * { box-sizing: border-box; }
 
         body {
           margin: 0;
@@ -345,9 +349,7 @@ export default function WayfinderMap() {
           text-decoration: none;
         }
 
-        .brand span {
-          color: white;
-        }
+        .brand span { color: white; }
 
         .brand small {
           display: block;
@@ -373,9 +375,7 @@ export default function WayfinderMap() {
           background: #d4a85c;
         }
 
-        .live-dot {
-          background: #65bd87;
-        }
+        .live-dot { background: #65bd87; }
 
         .search-panel {
           position: absolute;
@@ -404,9 +404,7 @@ export default function WayfinderMap() {
           letter-spacing: -3px;
         }
 
-        h1 span {
-          color: #d4a85c;
-        }
+        h1 span { color: #d4a85c; }
 
         .subtitle {
           color: #999;
@@ -470,14 +468,11 @@ export default function WayfinderMap() {
           cursor: pointer;
         }
 
-        .result-item strong,
-        .result-item small {
+        .result-item strong, .result-item small {
           display: block;
         }
 
-        .result-item strong {
-          font-size: 12px;
-        }
+        .result-item strong { font-size: 12px; }
 
         .result-item small {
           color: #888;
@@ -547,9 +542,7 @@ export default function WayfinderMap() {
           line-height: 1.6;
         }
 
-        .place-card small {
-          color: #d4a85c;
-        }
+        .place-card small { color: #d4a85c; }
 
         .close-card {
           float: right;
@@ -595,13 +588,9 @@ export default function WayfinderMap() {
             padding: 20px;
           }
 
-          h1 {
-            font-size: 48px;
-          }
+          h1 { font-size: 48px; }
 
-          .subtitle {
-            margin-bottom: 16px;
-          }
+          .subtitle { margin-bottom: 16px; }
 
           .locate-button {
             bottom: 65px;
@@ -609,7 +598,6 @@ export default function WayfinderMap() {
           }
         }
       `}</style>
-
     </main>
   );
 }
